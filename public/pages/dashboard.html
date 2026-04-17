@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Dashboard – FocusSync</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"/>
+  <link rel="stylesheet" href="/css/style.css"/>
+  <style>
+    #analytics-section { display: none; margin-top: 2rem; }
+    .chart-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1.5rem; margin-top: 1.5rem; margin-bottom: 1.5rem; }
+    .chart-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.5rem; }
+    .chart-card h4 { font-size: 0.95rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 1rem; }
+    #heatmap-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+    .heatmap-cell { aspect-ratio: 1; border-radius: 3px; cursor: default; transition: transform 0.15s ease; }
+    .heatmap-cell:hover { transform: scale(1.3); }
+    .heatmap-label { font-size: 0.78rem; color: var(--text-muted); margin-top: 0.5rem; text-align: center; }
+    .analytics-actions { display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; margin-top: 1rem; }
+    /* Modal */
+    .modal-overlay { position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:1000;display:flex;align-items:center;justify-content:center; }
+    .modal-box { background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:2rem;max-width:420px;width:90%;box-shadow:var(--shadow); }
+    .modal-box h3 { margin-bottom:1rem;color:var(--primary); }
+    /* Score bands */
+    .badge-incomplete { background:rgba(148,163,184,0.15);color:#94a3b8; }
+    .individual-scores-row { font-size:0.82rem; color:var(--text-muted); margin-top:4px; padding:4px 8px; background:rgba(124,58,237,0.06); border-radius:6px; }
+  </style>
+</head>
+<body>
+
+  <nav class="navbar">
+    <a href="/" class="navbar-brand">Focus<span>Sync</span></a>
+    <ul class="nav-links">
+      <li><a href="/dashboard" class="active">Dashboard</a></li>
+      <li><a href="/leaderboard">🏆 Leaderboard</a></li>
+      <li><span class="streak-badge hidden" id="streak-badge">🔥 <span id="streak-count">0</span> day streak</span></li>
+      <li><span style="color:var(--text-muted)">Hi, <strong id="nav-username" style="color:var(--primary)"></strong></span></li>
+      <li><a href="#" id="settings-btn" class="btn btn-secondary" style="padding:0.4rem 1rem;">⚙ Settings</a></li>
+      <li><a href="#" id="logout-btn" class="btn btn-secondary" style="padding:0.4rem 1rem;">Logout</a></li>
+    </ul>
+  </nav>
+
+  <div class="dashboard" id="dashboard-content">
+
+    <div class="mb-3">
+      <h2>Dashboard</h2>
+      <p>Create or join a study room, then track your focus sessions below.</p>
+    </div>
+
+    <div class="dashboard-grid" id="stats-row">
+      <div class="stat-card"><div class="stat-value" id="stat-sessions">–</div><div class="stat-label">Total Sessions</div></div>
+      <div class="stat-card"><div class="stat-value" id="stat-avg-score">–</div><div class="stat-label">Avg Focus Score</div></div>
+      <div class="stat-card"><div class="stat-value" id="stat-total-mins">–</div><div class="stat-label">Minutes Focused</div></div>
+      <div class="stat-card"><div class="stat-value" id="stat-distractions">–</div><div class="stat-label">Total Distractions</div></div>
+    </div>
+
+    <div class="card mb-3">
+      <h3 class="mb-2">🚀 Enter a Study Room</h3>
+      <p class="mb-2">Type any Room ID to create or join that room.</p>
+      <div class="room-input-section">
+        <div class="form-group" style="flex:1;min-width:200px;margin-bottom:0;">
+          <label for="room-id-input">Room ID</label>
+          <input type="text" id="room-id-input" class="form-control" placeholder="e.g. math-study-101"/>
+        </div>
+        <button class="btn btn-primary" id="join-room-btn" style="align-self:flex-end;">Join Room →</button>
+        <button class="btn btn-secondary" id="random-room-btn" style="align-self:flex-end;">Random Room</button>
+      </div>
+      <small id="room-error" class="text-danger hidden mt-1">Please enter a Room ID.</small>
+    </div>
+
+    <div class="card mb-3" id="prev-rooms-card" style="display:none;">
+      <h3 class="mb-2">🕘 Your Previous Rooms</h3>
+      <div id="prev-rooms-list" style="display:flex;gap:0.75rem;flex-wrap:wrap;"></div>
+    </div>
+
+    <!-- Analytics -->
+    <div id="analytics-section">
+      <div class="card">
+        <div class="section-title"><h3>📊 Session Analytics</h3><p>Visual breakdown of your focus performance</p></div>
+        <div class="analytics-actions">
+          <button class="btn btn-secondary" id="export-report-btn" style="font-size:0.9rem;padding:0.4rem 1rem;">📄 Export Report</button>
+          <small style="color:var(--text-muted);">Downloads a .txt summary of your last session</small>
+        </div>
+        <div class="chart-grid">
+          <div class="chart-card"><h4>Focus Score Per Session</h4><canvas id="chart-focus-score" height="200"></canvas></div>
+          <div class="chart-card"><h4>Distraction Trend</h4><canvas id="chart-distractions" height="200"></canvas></div>
+          <div class="chart-card"><h4>Score Distribution</h4><canvas id="chart-score-dist" height="200"></canvas></div>
+          <div class="chart-card"><h4>Session Activity (Last 5 Weeks)</h4><div id="heatmap-grid"></div><p class="heatmap-label">Darker = more sessions that day</p></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Session History -->
+    <div class="card">
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:1rem;margin-bottom:1rem;">
+        <div class="section-title" style="margin-bottom:0;">
+          <h3>📋 Session History</h3>
+          <p>Your last 20 focus sessions</p>
+        </div>
+        <div style="display:flex;gap:0.5rem;">
+          <button class="btn btn-secondary" id="filter-all" style="padding:0.3rem 0.8rem;font-size:0.85rem;" onclick="filterSessions('all')">All</button>
+          <button class="btn btn-secondary" id="filter-done" style="padding:0.3rem 0.8rem;font-size:0.85rem;" onclick="filterSessions('completed')">✅ Completed</button>
+          <button class="btn btn-secondary" id="filter-incomplete" style="padding:0.3rem 0.8rem;font-size:0.85rem;" onclick="filterSessions('incomplete')">⚠ Incomplete</button>
+        </div>
+      </div>
+
+      <div id="sessions-loading" class="text-center mt-2" style="color:var(--text-muted);">Loading sessions...</div>
+
+      <div class="table-wrapper mt-2" id="sessions-table-wrap" style="display:none;">
+        <table>
+          <thead>
+            <tr>
+              <th>Room</th>
+              <th>Date (IST)</th>
+              <th>Duration</th>
+              <th>Participants</th>
+              <th>Distractions</th>
+              <th>Team Score</th>
+              <th>Your Score</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="sessions-tbody"></tbody>
+        </table>
+      </div>
+
+      <p id="no-sessions-msg" class="text-center mt-2 hidden" style="color:var(--text-muted);">No sessions yet. Join a room and start focusing! 🎯</p>
+    </div>
+
+  </div>
+
+  <!-- Auth Guard -->
+  <div id="auth-guard" class="hidden" style="position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;z-index:999;">
+    <div class="text-center">
+      <h2 style="color:var(--primary)">Please log in</h2>
+      <p class="mt-1">You need an account to access the dashboard.</p>
+      <div style="display:flex;gap:1rem;justify-content:center;margin-top:1.5rem;">
+        <a href="/login" class="btn btn-primary">Log In</a>
+        <a href="/signup" class="btn btn-secondary">Sign Up</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal (Issues 4 & 6) -->
+  <div id="settings-modal" class="modal-overlay hidden">
+    <div class="modal-box">
+      <h3>⚙ Account Settings</h3>
+
+      <!-- Update Username/Password (Issue 6) -->
+      <div id="update-section">
+        <h4 style="font-size:1rem;margin-bottom:0.75rem;color:var(--text);">Update Profile</h4>
+        <div class="form-group">
+          <label>New Username</label>
+          <input type="text" id="new-name" class="form-control" placeholder="Leave blank to keep current"/>
+        </div>
+        <div class="form-group">
+          <label>New Password</label>
+          <div style="position:relative;">
+            <input type="password" id="new-password" class="form-control" placeholder="Leave blank to keep current" style="padding-right:2.5rem;"/>
+            <button type="button" onclick="var i=document.getElementById('new-password');i.type=i.type==='password'?'text':'password';this.textContent=i.type==='password'?'👁':'🙈';" style="position:absolute;right:0.75rem;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--text-muted);">👁</button>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Current Password (required to save changes)</label>
+          <div style="position:relative;">
+            <input type="password" id="current-password" class="form-control" placeholder="Your current password" style="padding-right:2.5rem;"/>
+            <button type="button" onclick="var i=document.getElementById('current-password');i.type=i.type==='password'?'text':'password';this.textContent=i.type==='password'?'👁':'🙈';" style="position:absolute;right:0.75rem;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--text-muted);">👁</button>
+          </div>
+        </div>
+        <button class="btn btn-primary" id="save-profile-btn" style="width:100%;margin-bottom:1rem;">Save Changes</button>
+        <div id="update-msg" class="hidden" style="margin-bottom:1rem;font-size:0.9rem;"></div>
+      </div>
+
+      <hr style="border-color:var(--border);margin:1rem 0;"/>
+
+      <!-- Delete Account (Issue 4) -->
+      <div id="delete-section">
+        <h4 style="font-size:1rem;margin-bottom:0.5rem;color:var(--danger);">Danger Zone</h4>
+        <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:0.75rem;">Permanently delete your account and all session data. This cannot be undone.</p>
+        <div id="delete-confirm-area" class="hidden">
+          <div class="form-group">
+            <label style="color:var(--danger);">Type <strong>DELETE</strong> to confirm:</label>
+            <input type="text" id="delete-confirm-input" class="form-control" placeholder="DELETE"/>
+          </div>
+          <div class="form-group">
+            <label>Current Password</label>
+            <input type="password" id="delete-password" class="form-control" placeholder="Your password"/>
+          </div>
+          <button class="btn btn-danger" id="confirm-delete-btn" style="width:100%;">☠ Permanently Delete My Account</button>
+        </div>
+        <button class="btn btn-secondary" id="show-delete-btn" style="width:100%;border-color:var(--danger);color:var(--danger);">🗑 Delete My Account</button>
+      </div>
+
+      <hr style="border-color:var(--border);margin:1rem 0;"/>
+      <button class="btn btn-secondary" id="close-settings-btn" style="width:100%;">Close</button>
+    </div>
+  </div>
+
+  <div id="toast-container"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/app.js"></script>
+  <script src="/js/analytics.js"></script>
+
+  <script>
+    var allSessions = [];
+    var currentFilter = 'all';
+
+    function filterSessions(filter) {
+      currentFilter = filter;
+      var filtered = allSessions;
+      if (filter === 'completed')   filtered = allSessions.filter(function(s){ return s.completed; });
+      if (filter === 'incomplete')  filtered = allSessions.filter(function(s){ return !s.completed; });
+      renderSessions(filtered);
+      ['all','done','incomplete'].forEach(function(f){
+        var btn = document.getElementById('filter-' + f);
+        if (btn) btn.style.borderColor = '';
+      });
+      var activeId = filter === 'all' ? 'filter-all' : filter === 'completed' ? 'filter-done' : 'filter-incomplete';
+      var activeBtn = document.getElementById(activeId);
+      if (activeBtn) activeBtn.style.borderColor = 'var(--primary)';
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+      var currentUser = null;
+      var lastSessionData = null;
+
+      checkAuth(function (loggedIn, user) {
+        if (!loggedIn) {
+          var guard = document.getElementById('auth-guard');
+          guard.classList.remove('hidden'); guard.style.display = 'flex'; return;
+        }
+        currentUser = user;
+        document.getElementById('nav-username').textContent = user.name;
+        if (user.streak && user.streak > 0) {
+          document.getElementById('streak-count').textContent = user.streak;
+          document.getElementById('streak-badge').classList.remove('hidden');
+        }
+        loadSessions(); loadRooms();
+        initDashboardSocket();
+      });
+
+      function initDashboardSocket() {
+        var socket = io();
+        socket.on('session_complete', function () {
+          loadSessions(); loadRooms();
+          showToast('Dashboard updated with new data.', 'info', 2000);
+        });
+      }
+
+      document.getElementById('logout-btn').addEventListener('click', function (e) { e.preventDefault(); logout(); });
+
+      document.getElementById('join-room-btn').addEventListener('click', function () {
+        var roomId = document.getElementById('room-id-input').value.trim();
+        if (!roomId) { document.getElementById('room-error').classList.remove('hidden'); return; }
+        document.getElementById('room-error').classList.add('hidden');
+        window.location.href = '/room?id=' + encodeURIComponent(roomId);
+      });
+      document.getElementById('room-id-input').addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') document.getElementById('join-room-btn').click();
+      });
+      document.getElementById('random-room-btn').addEventListener('click', function () {
+        var adj=['swift','quiet','bright','calm','sharp','deep','bold'];
+        var noun=['focus','study','grind','zone','flow','session','hub'];
+        var a=adj[Math.floor(Math.random()*adj.length)], n=noun[Math.floor(Math.random()*noun.length)];
+        document.getElementById('room-id-input').value = a+'-'+n+'-'+(Math.floor(Math.random()*900)+100);
+      });
+
+      document.getElementById('export-report-btn').addEventListener('click', function () {
+        if (!lastSessionData) { showToast('No session data available to export yet.', 'info'); return; }
+        exportSessionReport(lastSessionData);
+      });
+
+      // ── Settings modal (Issues 4, 6) ──────────────────────
+      document.getElementById('settings-btn').addEventListener('click', function(e){ e.preventDefault(); document.getElementById('settings-modal').classList.remove('hidden'); });
+      document.getElementById('close-settings-btn').addEventListener('click', function(){ document.getElementById('settings-modal').classList.add('hidden'); });
+      document.getElementById('settings-modal').addEventListener('click', function(e){ if(e.target===this) this.classList.add('hidden'); });
+
+      // Show delete confirm area
+      document.getElementById('show-delete-btn').addEventListener('click', function(){
+        document.getElementById('delete-confirm-area').classList.remove('hidden');
+        this.classList.add('hidden');
+      });
+
+      // Save profile (Issue 6 - PUT operation)
+      document.getElementById('save-profile-btn').addEventListener('click', function(){
+        var newName = document.getElementById('new-name').value.trim();
+        var newPw   = document.getElementById('new-password').value;
+        var curPw   = document.getElementById('current-password').value;
+        var msgEl   = document.getElementById('update-msg');
+        if (!curPw) { msgEl.textContent='Current password is required.'; msgEl.style.color='var(--danger)'; msgEl.classList.remove('hidden'); return; }
+        if (!newName && !newPw) { msgEl.textContent='Enter a new name or password to update.'; msgEl.style.color='var(--danger)'; msgEl.classList.remove('hidden'); return; }
+        var btn = document.getElementById('save-profile-btn'); btn.disabled=true; btn.textContent='Saving...';
+        ajaxRequest('PUT','/api/auth/update-profile',{newName:newName||undefined,newPassword:newPw||undefined,currentPassword:curPw},function(status,data){
+          btn.disabled=false; btn.textContent='Save Changes';
+          if (status===200) {
+            msgEl.textContent='✓ Profile updated successfully!'; msgEl.style.color='var(--success)'; msgEl.classList.remove('hidden');
+            if (data.name) { document.getElementById('nav-username').textContent=data.name; }
+            document.getElementById('new-name').value=''; document.getElementById('new-password').value=''; document.getElementById('current-password').value='';
+          } else {
+            msgEl.textContent=data.message||'Update failed.'; msgEl.style.color='var(--danger)'; msgEl.classList.remove('hidden');
+          }
+        });
+      });
+
+      // Delete account (Issue 4 - DELETE operation)
+      document.getElementById('confirm-delete-btn').addEventListener('click', function(){
+        var confirmText = document.getElementById('delete-confirm-input').value;
+        var delPw = document.getElementById('delete-password').value;
+        if (confirmText !== 'DELETE') { showToast('Type DELETE in the confirmation box.','error'); return; }
+        if (!delPw) { showToast('Password is required to delete account.','error'); return; }
+        if (!confirm('FINAL WARNING: This will permanently delete your account and ALL session data. Are you 100% sure?')) return;
+        var btn = document.getElementById('confirm-delete-btn'); btn.disabled=true; btn.textContent='Deleting...';
+        ajaxRequest('DELETE','/api/auth/delete-account',{password:delPw},function(status,data){
+          if (status===200) {
+            showToast('Account deleted. Goodbye!','info');
+            setTimeout(function(){ window.location.href='/'; }, 1500);
+          } else {
+            btn.disabled=false; btn.textContent='☠ Permanently Delete My Account';
+            showToast(data.message||'Deletion failed.','error');
+          }
+        });
+      });
+
+      // ── Load Sessions ──────────────────────────────────────
+      function loadSessions() {
+        ajaxRequest('GET', '/api/sessions', null, function (status, data) {
+          document.getElementById('sessions-loading').style.display = 'none';
+          if (status !== 200 || !data.sessions || data.sessions.length === 0) {
+            document.getElementById('no-sessions-msg').classList.remove('hidden');
+            computeStats([]); return;
+          }
+          document.getElementById('sessions-table-wrap').style.display = 'block';
+          allSessions = data.sessions;
+          filterSessions(currentFilter);
+          computeStats(data.sessions);
+          var latest = data.sessions[0];
+          lastSessionData = { roomId: latest.roomId, duration: latest.duration, focusScore: latest.focusScore, distractions: latest.distractions, date: toIST(latest.startTime) };
+          initAnalytics(data.sessions);
+        });
+      }
+
+      function toIST(ts) {
+        if (!ts) return '–';
+        return new Date(ts).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false, year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' });
+      }
+
+      function renderSessions(sessions) {
+        var tbody = document.getElementById('sessions-tbody');
+        tbody.innerHTML = '';
+        sessions.forEach(function (s) {
+          var date  = toIST(s.startTime);
+          var dur   = s.duration ? s.duration + ' min' : '–';
+          var score = s.focusScore !== undefined ? s.focusScore : 100;
+          var badge = score >= 80 ? 'badge-green' : score >= 50 ? 'badge-yellow' : 'badge-red';
+          var completed = s.completed;
+          var statusBadge = completed
+            ? '<span class="badge badge-green">✅ Completed</span>'
+            : '<span class="badge badge-incomplete">⚠ Incomplete</span>';
+
+          // Team score vs individual score
+          var teamScore = s.focusScore !== undefined ? s.focusScore : 100;
+          var teamBadge = teamScore >= 80 ? 'badge-green' : teamScore >= 50 ? 'badge-yellow' : 'badge-red';
+
+          // Individual scores from userScores array
+          var myScore = score; // fallback
+          var indvHtml = '';
+          if (s.userScores && s.userScores.length > 0) {
+            indvHtml = '<div class="individual-scores-row">' +
+              s.userScores.map(function(u){ return '👤 ' + escapeHtml(u.username) + ': ' + (u.focusScore||0) + '%'; }).join(' &nbsp;|&nbsp; ') +
+            '</div>';
+            // find current user's score
+            var myEntry = s.userScores.find(function(u){ return u.username === (currentUser && currentUser.name); });
+            if (myEntry) myScore = myEntry.focusScore;
+          }
+          var myBadge = myScore >= 80 ? 'badge-green' : myScore >= 50 ? 'badge-yellow' : 'badge-red';
+
+          // Participants
+          var participants = s.usernames && s.usernames.length > 0 ? s.usernames.join(', ') : '–';
+
+          var tr = document.createElement('tr');
+          tr.innerHTML =
+            '<td><code style="color:var(--primary);">' + escapeHtml(s.roomId) + '</code></td>' +
+            '<td>' + date + '</td>' +
+            '<td>' + dur + '</td>' +
+            '<td style="font-size:0.82rem;color:var(--text-muted);">' + escapeHtml(participants) + '</td>' +
+            '<td style="color:var(--danger);">' + (s.distractions || 0) + '</td>' +
+            '<td><span class="badge ' + teamBadge + '">' + teamScore + '%</span>' + indvHtml + '</td>' +
+            '<td><span class="badge ' + myBadge + '">' + myScore + '%</span></td>' +
+            '<td>' + statusBadge + '</td>';
+          tbody.appendChild(tr);
+        });
+      }
+
+      function computeStats(sessions) {
+        var completed = sessions.filter(function(s){ return s.completed; });
+        var total = sessions.length;
+        var totalMins = completed.reduce(function(a,s){ return a+(s.duration||0); }, 0);
+        var totalDist = sessions.reduce(function(a,s){ return a+(s.distractions||0); }, 0);
+        var avgScore = completed.length > 0
+          ? Math.round(completed.reduce(function(a,s){ return a+(s.focusScore||100); },0) / completed.length)
+          : 0;
+        document.getElementById('stat-sessions').textContent = total;
+        document.getElementById('stat-avg-score').textContent = completed.length > 0 ? avgScore + '%' : '–';
+        document.getElementById('stat-total-mins').textContent = totalMins || '–';
+        document.getElementById('stat-distractions').textContent = total > 0 ? totalDist : '–';
+      }
+
+      function loadRooms() {
+        ajaxRequest('GET', '/api/rooms', null, function (status, data) {
+          if (status !== 200 || !data.rooms || !data.rooms.length) return;
+          var card = document.getElementById('prev-rooms-card');
+          var list = document.getElementById('prev-rooms-list');
+          card.style.display = 'block';
+          data.rooms.forEach(function (roomId) {
+            var btn = document.createElement('a');
+            btn.href = '/room?id=' + encodeURIComponent(roomId);
+            btn.className = 'btn btn-secondary';
+            btn.style.cssText = 'font-size:0.85rem;padding:0.3rem 0.9rem;';
+            btn.textContent = '# ' + roomId;
+            list.appendChild(btn);
+          });
+        });
+      }
+
+      function escapeHtml(str) {
+        return String(str||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+      }
+    });
+  </script>
+</body>
+</html>

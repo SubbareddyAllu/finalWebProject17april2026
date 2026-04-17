@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Room – FocusSync</title>
+  <link rel="stylesheet" href="/css/style.css"/>
+  <style>
+    #distraction-flash {
+      display: none; position: fixed; inset: 0;
+      background: rgba(248,113,113,0.18); z-index: 500;
+      pointer-events: none; animation: flashPulse 0.6s ease;
+    }
+    @keyframes flashPulse { 0%{opacity:0;} 40%{opacity:1;} 100%{opacity:0;} }
+    .shortcuts-bar { text-align:center; color:var(--text-muted); font-size:0.78rem; margin-top:1rem; letter-spacing:0.04em; }
+    .shortcut-key { display:inline-block; background:var(--bg-input); border:1px solid var(--border); border-radius:4px; padding:0 5px; font-family:monospace; font-size:0.8rem; color:var(--primary); }
+    #export-session-btn { font-size:0.9rem; padding:0.4rem 1.1rem; }
+    .participants-list { display:flex; flex-wrap:wrap; gap:0.5rem; margin-top:0.75rem; }
+    .participant-chip { background:rgba(124,58,237,0.15); border:1px solid rgba(124,58,237,0.3); border-radius:20px; padding:0.2rem 0.75rem; font-size:0.82rem; color:var(--text); display:flex; align-items:center; gap:0.3rem; }
+    .participant-chip .score-pill { font-size:0.75rem; font-weight:700; color:var(--success); }
+    .individual-result { display:flex; flex-direction:column; gap:0.5rem; margin:1rem 0; }
+    .ind-score-row { display:flex; justify-content:space-between; align-items:center; padding:0.5rem 0.75rem; background:var(--bg-input); border-radius:8px; font-size:0.9rem; }
+  </style>
+</head>
+<body>
+
+  <div id="distraction-flash"></div>
+
+  <nav class="navbar">
+    <a href="/" class="navbar-brand">Focus<span>Sync</span></a>
+    <ul class="nav-links">
+      <li><a href="/dashboard">← Dashboard</a></li>
+      <li><span style="color:var(--text-muted)">Room: <strong id="nav-room-id" style="color:var(--primary)"></strong></span></li>
+      <li><span class="streak-badge hidden" id="streak-badge">🔥 <span id="streak-count">0</span> day streak</span></li>
+      <li><a href="/leaderboard" class="btn btn-secondary" style="padding:0.4rem 1rem;">🏆 Leaderboard</a></li>
+      <!-- Issue 7: Leave Room button -->
+      <li><button class="btn btn-secondary" id="leave-room-btn" style="padding:0.4rem 1rem;">🚪 Leave Room</button></li>
+      <li><a href="#" id="logout-btn" class="btn btn-secondary" style="padding:0.4rem 1rem;">Logout</a></li>
+    </ul>
+  </nav>
+
+  <div class="room-wrapper">
+
+    <div class="room-header">
+      <div>
+        <h2 id="room-title">Study Room</h2>
+        <p id="room-subtitle">Waiting for session to start...</p>
+      </div>
+      <div class="room-meta">
+        <div class="room-meta-item">👥 <span id="user-count">1</span> online</div>
+        <div class="room-meta-item">🔴 <span id="distraction-live">0</span> distractions</div>
+        <!-- Issue 14: server clock indicator -->
+        <div class="room-meta-item" id="server-time-ind" style="display:none;">🌐 Server timer</div>
+      </div>
+    </div>
+
+    <!-- Participants Live View -->
+    <div class="card mb-3" id="participants-card" style="display:none;">
+      <h4 style="font-size:0.9rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:0.5rem;">Participants in Room</h4>
+      <div class="participants-list" id="participants-list"></div>
+    </div>
+
+    <div class="card timer-card">
+      <div class="timer-status" id="timer-status">SELECT DURATION &amp; START</div>
+      <div class="timer-display" id="timer-display">00:00</div>
+
+      <div id="setup-controls">
+        <div class="form-group duration-select" style="margin:0 auto 1rem;">
+          <label for="duration-select">Session Duration</label>
+          <select id="duration-select" class="form-control">
+            <option value="5">5 minutes</option>
+            <option value="10">10 minutes</option>
+            <option value="15">15 minutes</option>
+            <option value="25" selected>25 minutes (Pomodoro)</option>
+            <option value="45">45 minutes</option>
+            <option value="60">1 hour</option>
+          </select>
+        </div>
+        <button class="btn btn-primary" id="start-btn">▶ Start Focus Session</button>
+        <div class="shortcuts-bar" style="margin-top:0.75rem;">
+          <span class="shortcut-key">Space</span> Start &nbsp;|&nbsp;
+          <span class="shortcut-key">E</span> End &nbsp;|&nbsp;
+          <span class="shortcut-key">D</span> Report Distraction
+        </div>
+      </div>
+
+      <div id="session-controls" class="timer-controls hidden">
+        <button class="btn btn-danger" id="end-btn">⏹ End Session</button>
+        <button class="btn btn-secondary" id="self-distract-btn">⚡ Report Distraction</button>
+        <div class="shortcuts-bar" style="margin-top:0.75rem;">
+          <span class="shortcut-key">E</span> End &nbsp;|&nbsp;
+          <span class="shortcut-key">D</span> Report Distraction
+        </div>
+      </div>
+    </div>
+
+    <div class="card distraction-card">
+      <div class="distraction-info">
+        <div>
+          <div style="color:var(--text-muted);font-size:0.85rem;text-transform:uppercase;letter-spacing:0.05em;">Distractions</div>
+          <div class="distraction-count-display" id="distraction-count">0</div>
+          <div style="color:var(--text-muted);font-size:0.8rem;">tab switches detected</div>
+        </div>
+      </div>
+      <div class="focus-score-display">
+        <div style="color:var(--text-muted);font-size:0.85rem;text-transform:uppercase;letter-spacing:0.05em;">Est. Focus Score</div>
+        <div class="score-value" id="focus-score">100%</div>
+        <div style="color:var(--text-muted);font-size:0.8rem;">live estimate</div>
+      </div>
+    </div>
+
+    <div class="card" id="tips-card">
+      <h3 class="mb-2">💡 Focus Tips</h3>
+      <ul style="padding-left:1.25rem;color:var(--text-muted);line-height:2;">
+        <li>Put your phone in another room or on silent.</li>
+        <li>Close all unrelated browser tabs before starting.</li>
+        <li>Have a glass of water nearby.</li>
+        <li>Take a short break after each session.</li>
+        <li>Use <kbd>Space</kbd> to start, <kbd>E</kbd> to end, <kbd>D</kbd> to self-report a distraction.</li>
+      </ul>
+    </div>
+
+    <!-- Session Result Card — shows individual AND team scores (Issue 8 & 15) -->
+    <div class="card text-center hidden" id="session-result-card">
+      <div style="font-size:3rem;">🎉</div>
+      <h2 class="mt-2">Session Complete!</h2>
+      <p class="mt-1">Here's how you and your team did:</p>
+
+      <div style="display:flex;justify-content:center;gap:3rem;margin:2rem 0;flex-wrap:wrap;">
+        <div>
+          <div style="font-size:2.5rem;font-weight:800;color:var(--success);" id="result-score">–</div>
+          <div style="color:var(--text-muted);">Team Focus Score</div>
+        </div>
+        <div>
+          <div style="font-size:2.5rem;font-weight:800;color:var(--primary);" id="result-my-score">–</div>
+          <div style="color:var(--text-muted);">Your Score</div>
+        </div>
+        <div>
+          <div style="font-size:2.5rem;font-weight:800;color:var(--danger);" id="result-distractions">–</div>
+          <div style="color:var(--text-muted);">Distractions</div>
+        </div>
+      </div>
+
+      <!-- Individual participant scores -->
+      <div id="individual-scores-section" style="display:none;">
+        <h4 style="font-size:0.9rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:0.75rem;">Individual Scores</h4>
+        <div class="individual-result" id="individual-scores-list"></div>
+      </div>
+
+      <div style="display:flex;gap:1rem;justify-content:center;flex-wrap:wrap;margin-top:1rem;">
+        <button class="btn btn-primary" id="new-session-btn">▶ New Session</button>
+        <a href="/dashboard" class="btn btn-secondary">View Dashboard</a>
+        <button class="btn btn-secondary" id="export-session-btn">📄 Export Report</button>
+      </div>
+    </div>
+
+  </div>
+
+  <div id="toast-container"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/app.js"></script>
+
+  <script>
+    document.addEventListener('DOMContentLoaded', function () {
+
+      var roomId           = null;
+      var currentUser      = null;
+      var socket           = null;
+      var timerInterval    = null;
+      var remainingSeconds = 0;
+      var sessionActive    = false;
+      var distractionCount = 0;
+      var sessionMeta      = {};
+      var sessionEndTime   = null;   // Issue 14: server endTime drives our timer
+      var roomParticipants = {};     // username -> socketId mapping
+
+      var urlParams = new URLSearchParams(window.location.search);
+      roomId = urlParams.get('id');
+      if (!roomId) { window.location.href = '/dashboard'; return; }
+
+      document.getElementById('nav-room-id').textContent = roomId;
+      document.getElementById('room-title').textContent  = '# ' + roomId;
+
+      checkAuth(function (loggedIn, user) {
+        if (!loggedIn) { window.location.href = '/login'; return; }
+        currentUser = user;
+        initSocket();
+        initNotifications();
+        if (user.streak && user.streak > 0) updateStreakBadge(user.streak);
+      });
+
+      function initNotifications() {
+        if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
+      }
+      function sendNotification(title, body) {
+        if ('Notification' in window && Notification.permission === 'granted') new Notification(title, {body:body});
+      }
+      function updateStreakBadge(streak) {
+        var badge=document.getElementById('streak-badge'), count=document.getElementById('streak-count');
+        if (badge&&count) { count.textContent=streak; badge.classList.remove('hidden'); }
+      }
+
+      document.getElementById('logout-btn').addEventListener('click', function(e){ e.preventDefault(); logout(); });
+
+      // Issue 7: Leave Room
+      document.getElementById('leave-room-btn').addEventListener('click', function () {
+        if (sessionActive) {
+          if (!confirm('A session is running. Leave anyway? Your distractions will still be logged.')) return;
+        }
+        window.location.href = '/dashboard';
+      });
+
+      // ── Socket.io ──────────────────────────────────────────
+      function initSocket() {
+        socket = io();
+        socket.on('connect', function () {
+          // Issue 13: send accurate username to server
+          socket.emit('join_room', { roomId: roomId, userName: currentUser.name });
+        });
+        socket.on('connect_error', function(err){ showToast('Connection error: '+err.message,'error'); });
+
+        socket.on('user_count', function (count) {
+          document.getElementById('user-count').textContent = count;
+        });
+
+        // Issue 13 & 8: receive participants list with scores
+        socket.on('participants_update', function (participants) {
+          roomParticipants = {};
+          participants.forEach(function(p){ roomParticipants[p.userName] = p; });
+          renderParticipants(participants);
+        });
+
+        socket.on('distraction_count', function (count) {
+          distractionCount = count; updateDistractionUI(count);
+        });
+
+        socket.on('distraction_detected', function (data) {
+          flashDistractionOverlay(); playBeepDistraction();
+          sendNotification('⚡ Distraction Detected!','Stay focused! Distraction #'+data.count+' logged.');
+          showToast('⚡ Distraction #'+data.count+(data.source==='visibility'?' (tab switch)':' (self-report)'),'error',2500);
+        });
+
+        // Issue 14: use server's endTime, not local time
+        socket.on('session_started', function (data) {
+          sessionEndTime = data.endTime;
+          sessionMeta.duration  = data.duration;
+          sessionMeta.startTime = data.startTime;
+          var remaining = Math.max(0, Math.floor((data.endTime - Date.now()) / 1000));
+          playBeepStart();
+          startTimer(remaining, data.duration, data.endTime);
+          document.getElementById('server-time-ind').style.display = '';
+          showToast('Focus session started! Stay on this tab.','success');
+        });
+
+        socket.on('session_sync', function (data) {
+          sessionActive = true; distractionCount = data.distractionCount || 0;
+          updateDistractionUI(distractionCount);
+          sessionEndTime = data.endTime || null;
+          startTimer(data.remaining, null, data.endTime);
+          document.getElementById('server-time-ind').style.display = '';
+          showToast('Synced to ongoing session!','info');
+        });
+
+        socket.on('session_ended', function (data) {
+          endTimer(); playBeepEnd();
+          // Issue 15: show accurate final scores from server
+          showResultCard(data.focusScore, data.distractions !== undefined ? data.distractions : distractionCount, data.userScores);
+          sendNotification('🎉 Session Complete!','Focus Score: '+(data.focusScore||0)+'%. Great job!');
+          document.getElementById('server-time-ind').style.display = 'none';
+          ajaxRequest('POST','/api/auth/update-streak',{},function(status,data){
+            if (status===200 && data.streak) updateStreakBadge(data.streak);
+          });
+          showToast('Session ended!','info');
+        });
+
+        socket.on('error_msg', function(msg){ showToast(msg,'error'); });
+      }
+
+      function reportDistraction(source) {
+        if (socket && socket.connected && sessionActive) {
+          socket.emit('distraction', { roomId: roomId, source: source || 'manual', userName: currentUser.name });
+        }
+      }
+
+      window.focusSyncSessionActive = false;
+      window.onFocusDistraction = function (src) { reportDistraction(src); };
+
+      window.focusSyncShortcuts.onSpace = function () { if (!sessionActive) document.getElementById('start-btn').click(); };
+      window.focusSyncShortcuts.onEnd   = function () { if (sessionActive) document.getElementById('end-btn').click(); };
+      window.focusSyncShortcuts.onDistract = function () { reportDistraction('keyboard'); };
+
+      document.getElementById('start-btn').addEventListener('click', function () {
+        if (!socket||!socket.connected) { showToast('Not connected to server. Reload.','error'); return; }
+        var duration = parseInt(document.getElementById('duration-select').value);
+        socket.emit('start_session', {
+          roomId: roomId, duration: duration,
+          userId: currentUser.id,
+          userName: currentUser.name    // Issue 13: accurate username
+        });
+      });
+
+      document.getElementById('end-btn').addEventListener('click', function () {
+        if (confirm('End the session for everyone?')) socket.emit('end_session', { roomId: roomId });
+      });
+      document.getElementById('self-distract-btn').addEventListener('click', function () { reportDistraction('manual'); });
+
+      document.getElementById('new-session-btn').addEventListener('click', function () {
+        document.getElementById('session-result-card').classList.add('hidden');
+        document.getElementById('tips-card').classList.remove('hidden');
+        document.getElementById('setup-controls').classList.remove('hidden');
+        document.getElementById('session-controls').classList.add('hidden');
+        document.getElementById('timer-display').textContent  = '00:00';
+        document.getElementById('timer-status').textContent   = 'SELECT DURATION & START';
+        document.getElementById('timer-display').className    = 'timer-display';
+        document.getElementById('room-subtitle').textContent  = 'Waiting for session to start...';
+        distractionCount = 0; updateDistractionUI(0);
+      });
+
+      document.getElementById('export-session-btn').addEventListener('click', function () {
+        exportSessionReport({
+          roomId: roomId, duration: sessionMeta.duration||0,
+          focusScore: Math.max(0, 100 - distractionCount * 10),
+          distractions: distractionCount,
+          date: new Date().toLocaleString('en-IN', {timeZone:'Asia/Kolkata'})  // Issue 10: IST
+        });
+      });
+
+      // ── Timer — Issue 14: driven by server endTime ──────────
+      function startTimer(totalSeconds, durationMinutes, serverEndTime) {
+        sessionActive = true; remainingSeconds = totalSeconds;
+        if (serverEndTime) sessionEndTime = serverEndTime;
+        window.focusSyncSessionActive = true;
+        document.getElementById('setup-controls').classList.add('hidden');
+        document.getElementById('session-controls').classList.remove('hidden');
+        document.getElementById('tips-card').classList.remove('hidden');
+        document.getElementById('session-result-card').classList.add('hidden');
+        if (durationMinutes) document.getElementById('room-subtitle').textContent = currentUser.name + ' started a ' + durationMinutes + '-minute session';
+        else document.getElementById('room-subtitle').textContent = 'Session in progress — stay focused!';
+        if (timerInterval) clearInterval(timerInterval);
+        updateTimerDisplay(remainingSeconds);
+
+        timerInterval = setInterval(function () {
+          // Issue 14: re-calculate from server endTime if available for accuracy
+          if (sessionEndTime) {
+            remainingSeconds = Math.max(0, Math.floor((sessionEndTime - Date.now()) / 1000));
+          } else {
+            remainingSeconds--;
+          }
+          updateTimerDisplay(remainingSeconds);
+          if (remainingSeconds <= 0) {
+            clearInterval(timerInterval);
+            if (socket && socket.connected) socket.emit('end_session', { roomId: roomId });
+          }
+        }, 1000);
+      }
+
+      function endTimer() {
+        sessionActive = false; sessionEndTime = null;
+        window.focusSyncSessionActive = false;
+        if (timerInterval) clearInterval(timerInterval);
+        document.getElementById('session-controls').classList.add('hidden');
+        document.getElementById('setup-controls').classList.remove('hidden');
+        document.getElementById('timer-display').textContent = '00:00';
+        document.getElementById('timer-status').textContent  = 'SESSION ENDED';
+        document.getElementById('timer-display').className   = 'timer-display';
+        document.getElementById('room-subtitle').textContent = 'Session complete!';
+      }
+
+      function updateTimerDisplay(seconds) {
+        var mins=Math.floor(seconds/60), secs=seconds%60;
+        document.getElementById('timer-display').textContent = (mins<10?'0':'')+mins+':'+(secs<10?'0':'')+secs;
+        var el=document.getElementById('timer-display');
+        if (seconds<=60) { el.className='timer-display danger'; document.getElementById('timer-status').textContent='⚠️ LESS THAN 1 MINUTE!'; }
+        else if (seconds<=300) { el.className='timer-display warning'; document.getElementById('timer-status').textContent='🔥 ALMOST THERE!'; }
+        else { el.className='timer-display'; document.getElementById('timer-status').textContent='⏱ FOCUS SESSION RUNNING'; }
+      }
+
+      function updateDistractionUI(count) {
+        document.getElementById('distraction-count').textContent = count;
+        document.getElementById('distraction-live').textContent  = count;
+        var score=Math.max(0,100-count*10);
+        var el=document.getElementById('focus-score');
+        el.textContent=score+'%';
+        el.style.color=score>=80?'var(--success)':score>=50?'var(--warning)':'var(--danger)';
+      }
+
+      // Issue 15: show team + individual scores correctly from server data
+      function showResultCard(score, distractions, userScores) {
+        document.getElementById('tips-card').classList.add('hidden');
+        document.getElementById('session-result-card').classList.remove('hidden');
+        var finalScore = score !== undefined ? score : Math.max(0, 100 - (distractions||0)*10);
+        document.getElementById('result-score').textContent = finalScore + '%';
+        document.getElementById('result-distractions').textContent = distractions || 0;
+
+        // My individual score
+        var myScore = finalScore;
+        if (userScores && userScores.length > 0) {
+          var myEntry = userScores.find(function(u){ return u.username === currentUser.name; });
+          if (myEntry) myScore = myEntry.focusScore;
+          // render individual scores list
+          var list = document.getElementById('individual-scores-list');
+          list.innerHTML = '';
+          userScores.forEach(function(u){
+            var row = document.createElement('div');
+            row.className = 'ind-score-row';
+            var color = u.focusScore >= 80 ? 'var(--success)' : u.focusScore >= 50 ? 'var(--warning)' : 'var(--danger)';
+            row.innerHTML = '<span>👤 ' + escapeHtml(u.username) + '</span><span style="font-weight:700;color:' + color + ';">' + u.focusScore + '%</span>';
+            list.appendChild(row);
+          });
+          document.getElementById('individual-scores-section').style.display = 'block';
+        }
+        var myColor = myScore >= 80 ? 'var(--success)' : myScore >= 50 ? 'var(--warning)' : 'var(--danger)';
+        var myEl = document.getElementById('result-my-score');
+        myEl.textContent = myScore + '%'; myEl.style.color = myColor;
+      }
+
+      function renderParticipants(participants) {
+        var card = document.getElementById('participants-card');
+        var list = document.getElementById('participants-list');
+        if (!participants || participants.length === 0) { card.style.display='none'; return; }
+        card.style.display = 'block';
+        list.innerHTML = '';
+        participants.forEach(function(p) {
+          var chip = document.createElement('div');
+          chip.className = 'participant-chip';
+          chip.innerHTML = '🟢 ' + escapeHtml(p.userName);
+          list.appendChild(chip);
+        });
+      }
+
+      function flashDistractionOverlay() {
+        var el=document.getElementById('distraction-flash');
+        el.style.display='block'; el.style.animation='none';
+        void el.offsetWidth; el.style.animation='flashPulse 0.6s ease';
+        setTimeout(function(){ el.style.display='none'; }, 650);
+      }
+
+      function escapeHtml(str) {
+        return String(str||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+      }
+
+    });
+  </script>
+</body>
+</html>

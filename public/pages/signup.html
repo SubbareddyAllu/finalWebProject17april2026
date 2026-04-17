@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Sign Up – FocusSync</title>
+  <link rel="stylesheet" href="/css/style.css"/>
+  <style>
+    .password-wrapper { position: relative; }
+    .toggle-pw {
+      position: absolute; right: 0.75rem; top: 50%;
+      transform: translateY(-50%);
+      background: none; border: none; cursor: pointer;
+      color: var(--text-muted); font-size: 1rem; padding: 0;
+    }
+    .pw-strength-bar {
+      height: 4px; border-radius: 2px; margin-top: 6px;
+      background: var(--border); overflow: hidden;
+    }
+    .pw-strength-fill {
+      height: 100%; width: 0; border-radius: 2px;
+      transition: width 0.3s ease, background 0.3s ease;
+    }
+    .pw-strength-label { font-size: 0.78rem; margin-top: 4px; }
+    .match-indicator { font-size: 0.78rem; margin-top: 4px; }
+    .match-ok  { color: var(--success); }
+    .match-err { color: var(--danger);  }
+    .pw-rules { font-size: 0.78rem; color: var(--text-muted); margin-top: 6px; line-height: 1.8; }
+    .pw-rule { display: flex; align-items: center; gap: 6px; }
+    .pw-rule .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--border); flex-shrink: 0; transition: background 0.2s; }
+    .pw-rule.met .dot { background: var(--success); }
+    .pw-rule.met { color: var(--success); }
+  </style>
+</head>
+<body>
+  <nav class="navbar">
+    <a href="/" class="navbar-brand">Focus<span>Sync</span></a>
+    <ul class="nav-links">
+      <li><a href="/">Home</a></li>
+      <li><a href="/login" class="btn btn-secondary" style="padding:0.4rem 1rem;">Login</a></li>
+    </ul>
+  </nav>
+
+  <div class="auth-wrapper">
+    <div class="auth-card">
+      <h2>Create Account</h2>
+      <p class="subtitle">Join FocusSync and start studying smarter</p>
+      <div id="alert-box" class="alert hidden"></div>
+      <form id="signup-form" novalidate>
+        <div class="form-group">
+          <label for="name">Full Name</label>
+          <input type="text" id="name" class="form-control" placeholder="John Doe" required/>
+          <small id="name-error" class="text-danger hidden"></small>
+        </div>
+        <div class="form-group">
+          <label for="email">Email Address</label>
+          <input type="email" id="email" class="form-control" placeholder="you@example.com" required/>
+          <small id="email-error" class="text-danger hidden"></small>
+        </div>
+        <div class="form-group">
+          <label for="password">Password</label>
+          <div class="password-wrapper">
+            <input type="password" id="password" class="form-control" placeholder="Min. 8 chars" required style="padding-right:2.5rem;"/>
+            <button type="button" class="toggle-pw" id="toggle-pw1" aria-label="Show password">👁</button>
+          </div>
+          <div class="pw-strength-bar"><div class="pw-strength-fill" id="pw-fill"></div></div>
+          <div class="pw-strength-label" id="pw-strength-label"></div>
+          <div class="pw-rules" id="pw-rules">
+            <div class="pw-rule" id="rule-len"><span class="dot"></span>At least 8 characters</div>
+            <div class="pw-rule" id="rule-upper"><span class="dot"></span>One uppercase letter</div>
+            <div class="pw-rule" id="rule-num"><span class="dot"></span>One number</div>
+            <div class="pw-rule" id="rule-special"><span class="dot"></span>One special character (!@#$%^&*)</div>
+          </div>
+          <small id="password-error" class="text-danger hidden"></small>
+        </div>
+        <div class="form-group">
+          <label for="confirm-password">Confirm Password</label>
+          <div class="password-wrapper">
+            <input type="password" id="confirm-password" class="form-control" placeholder="Repeat your password" required style="padding-right:2.5rem;"/>
+            <button type="button" class="toggle-pw" id="toggle-pw2" aria-label="Show confirm password">👁</button>
+          </div>
+          <div class="match-indicator" id="match-indicator"></div>
+          <small id="confirm-error" class="text-danger hidden"></small>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block" id="signup-btn">Create Account</button>
+      </form>
+      <p class="text-center mt-2">Already have an account? <a href="/login">Log in</a></p>
+    </div>
+  </div>
+
+  <div id="toast-container"></div>
+  <script src="/js/app.js"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', function () {
+      checkAuth(function (loggedIn) { if (loggedIn) window.location.href = '/dashboard'; });
+
+      var form = document.getElementById('signup-form');
+      var alertBox = document.getElementById('alert-box');
+      var pwInput = document.getElementById('password');
+      var cfInput = document.getElementById('confirm-password');
+
+      // Show/Hide password toggles
+      document.getElementById('toggle-pw1').addEventListener('click', function () {
+        var t = pwInput.type === 'password' ? 'text' : 'password';
+        pwInput.type = t; this.textContent = t === 'password' ? '👁' : '🙈';
+      });
+      document.getElementById('toggle-pw2').addEventListener('click', function () {
+        var t = cfInput.type === 'password' ? 'text' : 'password';
+        cfInput.type = t; this.textContent = t === 'password' ? '👁' : '🙈';
+      });
+
+      // Password strength + rules
+      pwInput.addEventListener('input', function () {
+        var v = pwInput.value;
+        setRule('rule-len',     v.length >= 8);
+        setRule('rule-upper',   /[A-Z]/.test(v));
+        setRule('rule-num',     /[0-9]/.test(v));
+        setRule('rule-special', /[!@#$%^&*]/.test(v));
+        var s = [v.length>=8, /[A-Z]/.test(v), /[0-9]/.test(v), /[!@#$%^&*]/.test(v)].filter(Boolean).length;
+        var fill = document.getElementById('pw-fill');
+        var label = document.getElementById('pw-strength-label');
+        var cols = ['','#ef4444','#f59e0b','#3b82f6','#10b981'];
+        var labs = ['','Weak','Fair','Good','Strong'];
+        fill.style.width = (s * 25) + '%';
+        fill.style.background = cols[s] || '';
+        label.textContent = v.length > 0 ? labs[s] : '';
+        label.style.color = cols[s] || '';
+        checkMatch();
+      });
+      function setRule(id, met) { document.getElementById(id).classList.toggle('met', met); }
+
+      // Real-time password match
+      cfInput.addEventListener('input', checkMatch);
+      function checkMatch() {
+        var ind = document.getElementById('match-indicator');
+        if (!cfInput.value) { ind.textContent = ''; return; }
+        if (pwInput.value === cfInput.value) {
+          ind.textContent = '✓ Passwords match'; ind.className = 'match-indicator match-ok';
+        } else {
+          ind.textContent = '✗ Passwords do not match'; ind.className = 'match-indicator match-err';
+        }
+      }
+
+      function showAlert(msg, type) {
+        alertBox.className = 'alert alert-' + type; alertBox.textContent = msg; alertBox.classList.remove('hidden');
+      }
+      function showFieldError(id, msg) { var el=document.getElementById(id); el.textContent=msg; el.classList.remove('hidden'); }
+      function hideFieldError(id) { document.getElementById(id).classList.add('hidden'); }
+
+      function validateForm(name, email, password, confirm) {
+        var valid = true;
+        if (!name || name.trim().length < 2) { showFieldError('name-error','Name must be at least 2 characters.'); valid=false; } else hideFieldError('name-error');
+        if (!email || !/^\S+@\S+\.\S+$/.test(email)) { showFieldError('email-error','Please enter a valid email address.'); valid=false; } else hideFieldError('email-error');
+        if (!password || password.length < 8) { showFieldError('password-error','Password must be at least 8 characters.'); valid=false; }
+        else if (!/[A-Z]/.test(password)) { showFieldError('password-error','Password must contain at least one uppercase letter.'); valid=false; }
+        else if (!/[0-9]/.test(password)) { showFieldError('password-error','Password must contain at least one number.'); valid=false; }
+        else if (!/[!@#$%^&*]/.test(password)) { showFieldError('password-error','Password must contain at least one special character (!@#$%^&*).'); valid=false; }
+        else hideFieldError('password-error');
+        if (password !== confirm) { showFieldError('confirm-error','Passwords do not match.'); valid=false; } else hideFieldError('confirm-error');
+        return valid;
+      }
+
+      form.addEventListener('submit', function (e) {
+        e.preventDefault(); alertBox.classList.add('hidden');
+        var name=document.getElementById('name').value.trim(), email=document.getElementById('email').value.trim();
+        var password=document.getElementById('password').value, confirm=document.getElementById('confirm-password').value;
+        if (!validateForm(name, email, password, confirm)) return;
+        var btn=document.getElementById('signup-btn'); btn.disabled=true; btn.textContent='Creating account...';
+        ajaxRequest('POST','/api/auth/signup',{name:name,email:email,password:password},function(status,data){
+          btn.disabled=false; btn.textContent='Create Account';
+          if (status===201) { showToast('Account created! Redirecting...','success'); setTimeout(function(){window.location.href='/dashboard';},1200); }
+          else showAlert(data.message||'Signup failed. Try again.','error');
+        });
+      });
+    });
+  </script>
+</body>
+</html>
